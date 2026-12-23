@@ -1,7 +1,14 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+
 from pydantic import BaseModel, Field
+
 from sqlalchemy.orm import Session
+
+from sqlalchemy import select
+from app.models import Product
+
 from app.database import get_db
+
 
 class ProductCreate(BaseModel):
     name: str = Field(min_length=1)
@@ -20,35 +27,23 @@ class ProductResponse(BaseModel):
 
 router = APIRouter()
 
-@router.get("/products")
+@router.get("/products", response_model=list[ProductResponse])
 def get_products(db: Session = Depends(get_db)):
-    return [
-        {
-            "id": 1,
-            "name": "Teclado mecánico",
-            "sku": "TEC-001",
-            "sale_price": 45000.00,
-            "stock_current": 16
-        },
-        {
-            "id": 2,
-            "name": "Mouse inalámbrico",
-            "sku": "MOU-001",
-            "sale_price": 18000.00,
-            "stock_current": 25
-        }
-    ]
+    statement = select(Product)
+    result    = db.execute(statement)
+    products  = result.scalars().all()
+
+    return products
 
 
-@router.get("/products/{product_id}")
-def get_product(product_id: int):
-    return {
-        "id": product_id,
-        "name": "Teclado mecánico",
-        "sku": "TEC-001",
-        "sale_price": 45000.00,
-        "stock_current": 16
-    }
+@router.get("/products/{product_id}", response_model=ProductResponse)
+def get_product(product_id: int, db: Session = Depends(get_db)):
+    statement = select(Product).where(Product.id == product_id)
+    result = db.execute(statement)                                  #ejecuta la consulta utilizando la sesión de sqlalchemy
+    product = result.scalar_one_or_none()                           #encuentra el producto o una excepcion HTTP
+    if product is None:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    return product
 
 @router.post("/products", status_code=201, response_model=ProductResponse)
 def create_product(product: ProductCreate):
