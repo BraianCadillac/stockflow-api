@@ -5,23 +5,28 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from sqlalchemy import select
-from app.models import Product
+from app.models import Product, Category
 
 from app.database import get_db
 
+from decimal import Decimal
+
+from sqlalchemy.exc import IntegrityError
 
 class ProductCreate(BaseModel):
     name: str = Field(min_length=1)
     sku: str = Field(min_length=1)
-    sale_price: float = Field(gt=0)
+    sale_price: Decimal = Field(gt=0)
     stock_current: int = Field(ge=0)
+    category: str = Field(min_length=1)
+    minimum_stock: int = Field(ge=0)
 
 
 class ProductResponse(BaseModel):
     id: int
     name: str
     sku: str
-    sale_price: float
+    sale_price: Decimal
     stock_current: int
 
 
@@ -46,11 +51,37 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
     return product
 
 @router.post("/products", status_code=201, response_model=ProductResponse)
-def create_product(product: ProductCreate):
-    return {
-        "id": 3,
-        "name": product.name,
-        "sku": product.sku,
-        "sale_price": product.sale_price,
-        "stock_current": product.stock_current
-    }
+def create_product(product: ProductCreate, db: Session = Depends(get_db)):
+    statement_product = select(Product).where(Product.sku == product.sku)
+    result_product = db.execute(statement_product)
+    product_find = result_product.scalar_one_or_none()
+    product_validate(product_find)
+    statement_category = select(Category).where(Category.name == product.category)
+    result_category = db.execute(statement_category)
+    category_find = result_category.scalar_one_or_none()
+    category_validate(category_find)
+    inactive_validate(category_find)
+    new_product = Product(name=product.name, sku=product.sku, sale_price=product.sale_price, stock_current=product.stock_current, minimum_stock=product.minimum_stock, category_id=category_find.id)
+    save_product(new_product, db)
+    return new_product
+
+def product_validate(product):
+    if product is not None:
+        raise HTTPException(status_code=409, detail="El producto ya existe")
+    
+def category_validate(category):
+    if category is None:
+        raise HTTPException(status_code=404, detail="La categoria no existe")
+    
+def inactive_validate(category):
+    if not category.is_active:
+        raise HTTPException(status_code=409, detail="La categoria está inactiva")
+    
+def save_product(product, db):
+    try:
+        db.add(product)
+        db.commit()
+        db.refresh(product)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="No se pudo crear el producto por un conflicto de integridad")
