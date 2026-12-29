@@ -6,6 +6,7 @@
 - El precio de venta debe ser mayor que cero.
 - No se pueden vender productos inactivos.
 - No se pueden eliminar físicamente productos que tengan movimientos históricos.
+- No se pueden modificar productos que estén inactivos
 
 ## Inventario
 
